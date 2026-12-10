@@ -89,12 +89,19 @@ def _as_int(value: Any, field: str) -> int | None:
 
 
 def _as_int_soft(limit: dict[str, Any], field: str, index: int) -> int | None:
-    """展示字段宽松解析：畸形按缺失（None）处理并告警，不影响窗口识别。"""
+    """展示字段宽松解析：畸形按缺失（None）处理并告警，不影响窗口识别。
+
+    告警带整条 limit 原文（非仅字段值）：上游接口曾有约 3 小时 credits
+    明细畸变时段（2026-12-10 实测），字段级留痕不足以还原响应形态，
+    整条落日志才能在无其他取证通道时直接拿到原始结构。
+    """
     value = limit.get(field)
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        _LOGGER.warning("limits[%d] %s 值异常，按缺失处理: %r", index, field, value)
+        _LOGGER.warning(
+            "limits[%d] %s 值异常，按缺失处理，整条原文: %r", index, field, limit
+        )
         return None
     return int(value)
 
@@ -214,9 +221,7 @@ def parse_quota(payload: Any, now_ms: int | None = None) -> QuotaData:
 
     missing = [s for s in (FIVE_HOUR, WEEKLY) if s not in slots]
     if missing:
-        raise QuotaError(
-            f"未能从 limits 识别出窗口 {missing}，原始数据: {data!r}"
-        )
+        raise QuotaError(f"未能从 limits 识别出窗口 {missing}，原始数据: {data!r}")
     level = data.get("level")
     return QuotaData(
         five_hour=slots[FIVE_HOUR],
@@ -255,9 +260,7 @@ def parse_subscription(payload: Any) -> dict[str, str | None]:
             end_part = match.group(1)
         else:
             # 正则不匹配（智谱改了格式）：回落原文但必须留痕，不静默
-            _LOGGER.debug(
-                "订阅 valid 尾段解析未匹配，按原文返回: %r", valid_str
-            )
+            _LOGGER.debug("订阅 valid 尾段解析未匹配，按原文返回: %r", valid_str)
             end_part = valid_str
     renew = valid.get("nextRenewTime")
     return {
